@@ -17,6 +17,15 @@ const app = express();
 app.use(cors()); 
 app.use(express.json());
 
+const rateLimit = require("express-rate-limit");
+
+const adminDeleteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  message: { error: "Trop de suppressions. Réessayez plus tard." }
+});
+
+
 function logSecurityEvent(message) {
   const timestamp = new Date().toISOString();
 
@@ -28,6 +37,16 @@ function logSecurityEvent(message) {
     }
   });
 }
+
+function logAdminAction(message) {
+  const timestamp = new Date().toISOString();
+  const line = `[${timestamp}] - ${message}\n`;
+
+  fs.appendFile("admin_actions.log", line, (err) => {
+    if (err) console.error("Erreur log admin :", err.message);
+  });
+}
+
  
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body;
@@ -321,6 +340,7 @@ app.put("/api/users/:id",
   }
 );
 
+// Mission 2 : Le Verrouillage du Back-Office
 app.get("/api/admin/users", authMiddleware, isAdmin, (req, res) => {
   const query = "SELECT id, email, role, bio FROM users";
 
@@ -331,13 +351,64 @@ app.get("/api/admin/users", authMiddleware, isAdmin, (req, res) => {
         error: "Une erreur interne du serveur est survenue."
       });
     }
-// Mission 2 : Le Verrouillage du Back-Office
+
     return res.json({
       message: "Liste des utilisateurs",
       users
     });
   });
 });
+
+//Mission 3 : La Modération Extrême
+app.delete("/api/admin/users/:id",
+  authMiddleware,
+  isAdmin,
+  adminDeleteLimiter,
+  (req, res) => {
+    const adminId = req.user.id; 
+    const userId = parseInt(req.params.id, 10);
+
+    if (adminId === userId) {
+      return res.status(400).json({
+        error: "Un administrateur ne peut pas supprimer son propre compte."
+      });
+    }
+
+    const deleteNotesQuery = "DELETE FROM notes WHERE user_id = ?";
+
+    db.run(deleteNotesQuery, [userId], function (err) {
+      if (err) {
+        console.error(err.message);
+        return res.status(500).json({
+          error: "Une erreur interne du serveur est survenue."
+        });
+      }
+
+      const deleteUserQuery = "DELETE FROM users WHERE id = ?";
+
+      db.run(deleteUserQuery, [userId], function (err) {
+        if (err) {
+          console.error(err.message);
+          return res.status(500).json({
+            error: "Une erreur interne du serveur est survenue."
+          });
+        }
+
+        if (this.changes === 0) {
+          return res.status(404).json({
+            error: "Utilisateur introuvable."
+          });
+        }
+
+        logAdminAction(`L'admin ${adminId} a supprimé l'utilisateur ${userId}`);
+
+        return res.json({
+          message: "Utilisateur supprimé avec succès."
+        });
+      });
+    });
+  }
+);
 
 
 
