@@ -359,7 +359,7 @@ app.get("/api/admin/users", authMiddleware, isAdmin, (req, res) => {
   });
 });
 
-//Mission 3 : La Modération Extrême
+// Mission 3 : La Modération Extrême
 app.delete("/api/admin/users/:id",
   authMiddleware,
   isAdmin,
@@ -409,6 +409,29 @@ app.delete("/api/admin/users/:id",
     });
   }
 );
+
+// Mission 5 : L'Audit en temps réel 
+app.get("/api/admin/logs", authMiddleware, isAdmin, (req, res) => {
+  const logFile = "admin_actions.log";
+
+  fs.readFile(logFile, "utf8", (err, data) => {
+    if (err) {
+      
+      if (err.code === "ENOENT") {
+        return res.json({ logs: [] });
+      }
+
+      console.error(err.message);
+      return res.status(500).json({
+        error: "Une erreur interne du serveur est survenue."
+      });
+    }
+
+    const lines = data.split("\n").filter((line) => line.trim() !== "");
+
+    return res.json({ logs: lines });
+  });
+});
 
 
 
